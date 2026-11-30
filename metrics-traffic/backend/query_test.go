@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -146,7 +147,7 @@ func TestSortRowsByTraffic(t *testing.T) {
 func TestWAFViewQueryAggregatesBeforePagination(t *testing.T) {
 	params := QueryParams{Namespace: "tenant-a", Domain: "example.com", Status: "403", Keyword: "blocked", Page: 2, PageSize: 20}
 	query := buildWAFViewQuery(params, "events")
-	for _, part := range []string{`log_type:"waf_event"`, `route_namespace:"tenant-a"`, `authority:"example.com"`, `status_code:"403"`, `path:~`, `stats by (source_ip, authority, path, method, status_code, rule_id, action) count() as attacks`, `offset 20 | limit 21`} {
+	for _, part := range []string{`log_type:"waf_event"`, `route_namespace:"tenant-a"`, `authority:"example.com"`, `status_code:"403"`, `path:~`, `replace_regexp ("[^/]+$", "") at path`, `stats by (source_ip, authority, path) count() as attacks, min(_time) as start_time, max(_time) as time, uniq_values(rule_id) as rule_ids`, `offset 20 | limit 21`} {
 		if !strings.Contains(query, part) {
 			t.Fatalf("missing %s in %s", part, query)
 		}
@@ -158,13 +159,13 @@ func TestWAFViewQueryAggregatesBeforePagination(t *testing.T) {
 }
 
 func TestWAFViewRowsExposeOnlyDisplayFields(t *testing.T) {
-	input := []map[string]any{{"_time": "now", "time": "now", "authority": "example.com", "path": "/blocked", "status_code": "403", "method": "POST", "source_ip": "192.0.2.1", "rule_id": "942100", "action": "block", "request_raw": "POST /blocked HTTP/2.0", "response_raw": "HTTP/2.0 403", "attacks": "8", "upstream_cluster": "private"}}
+	input := []map[string]any{{"_time": "now", "time": "now", "start_time": "earlier", "authority": "example.com", "path": "/blocked", "status_code": "403", "method": "POST", "source_ip": "192.0.2.1", "rule_id": "942100", "rule_ids": `["942100","932260"]`, "action": "block", "request_raw": "POST /blocked HTTP/2.0", "response_raw": "HTTP/2.0 403", "attacks": "8", "upstream_cluster": "private"}}
 	logs := wafLogRows(input)
 	events := wafEventRows(input)
-	if logs[0]["method"] != "POST" || events[0]["attacks"] != "8" {
+	if logs[0]["method"] != "POST" || events[0]["attacks"] != "8" || events[0]["startTime"] != "earlier" {
 		t.Fatalf("unexpected rows: %#v %#v", logs, events)
 	}
-	if logs[0]["sourceIp"] != "192.0.2.1" || logs[0]["ruleId"] != "942100" || logs[0]["requestRaw"] != "POST /blocked HTTP/2.0" || events[0]["sourceIp"] != "192.0.2.1" {
+	if logs[0]["sourceIp"] != "192.0.2.1" || logs[0]["ruleId"] != "942100" || logs[0]["requestRaw"] != "POST /blocked HTTP/2.0" || events[0]["sourceIp"] != "192.0.2.1" || !reflect.DeepEqual(events[0]["ruleIds"], []string{"942100", "932260"}) {
 		t.Fatalf("missing WAF event fields: %#v %#v", logs, events)
 	}
 	if _, ok := logs[0]["upstream_cluster"]; ok {

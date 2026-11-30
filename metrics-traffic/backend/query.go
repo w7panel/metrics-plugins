@@ -166,7 +166,7 @@ func (q *QueryClient) WAFView(ctx context.Context, params QueryParams, view stri
 func buildWAFViewQuery(params QueryParams, view string) string {
 	filter := buildFilterForLogType(params, "waf_event")
 	if view == "events" {
-		filter += ` | stats by (source_ip, authority, path, method, status_code, rule_id, action) count() as attacks, max(_time) as time | sort by (time desc)`
+		filter += ` | replace_regexp ("[^/]+$", "") at path | stats by (source_ip, authority, path) count() as attacks, min(_time) as start_time, max(_time) as time, uniq_values(rule_id) as rule_ids | sort by (time desc)`
 	} else {
 		filter += ` | sort by (_time desc)`
 	}

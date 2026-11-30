@@ -130,7 +130,9 @@ func wafLogRows(rows []map[string]any) []map[string]any {
 func wafEventRows(rows []map[string]any) []map[string]any {
 	events := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
-		events = append(events, map[string]any{"time": row["time"], "domain": row["authority"], "path": row["path"], "status": row["status_code"], "method": row["method"], "sourceIp": row["source_ip"], "ruleId": row["rule_id"], "action": row["action"], "attacks": row["attacks"]})
+		var ruleIDs []string
+		_ = json.Unmarshal([]byte(fmt.Sprint(row["rule_ids"])), &ruleIDs)
+		events = append(events, map[string]any{"time": row["time"], "startTime": row["start_time"], "domain": row["authority"], "path": row["path"], "sourceIp": row["source_ip"], "ruleIds": ruleIDs, "attacks": row["attacks"]})
 	}
 	return events
 }
