@@ -89,8 +89,8 @@ data:
           # Docker adds "\\(" and "\\)" to its User-Agent. Those are not
           # valid JSON escape sequences, so normalize only invalid escapes
           # before parsing and keep valid JSON escapes untouched.
-          message = replace(string!(.message), r'\\([^"\\/bfnrtu])', "$${1}")
-          parsed = parse_json!(message)
+          message = string!(.message)
+          parsed = parse_json(message) ?? parse_json!(replace(message, r'\\([^"\\/bfnrtu])', "$" + "1"))
           . = parsed
           .log_type = "higress_access"
           .path = split(string!(.path), "?")[0]
@@ -135,13 +135,17 @@ data:
           del(.upstream_local_address)
           del(.ai_log)
           del(.istio_policy_status)
+      only_waf_events:
+        type: filter
+        inputs: [only_gateway]
+        condition: 'contains(string(.message) ?? "", "WAF_EVENT_JSON:")'
       waf_events:
         type: remap
-        inputs: [only_gateway]
+        inputs: [only_waf_events]
         drop_on_error: true
         source: |
           event = parse_regex!(string!(.message), r'WAF_EVENT_JSON:(?P<json>\{.*\})')
-          . = parse_json!(string!(event.json))
+          . = parse_json!(event.json)
           .log_type = "waf_event"
           .start_time = format_timestamp!(now(), format: "%+")
     sinks:
@@ -193,6 +197,17 @@ data:
             conditions:
               - type: vrl
                 source: '.path == "/v2/nginx/blobs/sha256:abc" && .bytes_sent == 33328253 && !exists(.user_agent)'
+      - name: repairs_invalid_json_escape
+        inputs:
+          - insert_at: normalize
+            type: log
+            log_fields:
+              message: '{"authority":"demo.example.com","path":"/test","user_agent":"Docker-Client \(linux\)"}'
+        outputs:
+          - extract_from: normalize
+            conditions:
+              - type: vrl
+                source: '.path == "/test" && .authority == "demo.example.com" && !exists(.user_agent)'
 ---
 apiVersion: apps/v1
 kind: DaemonSet
