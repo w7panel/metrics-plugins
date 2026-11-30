@@ -164,9 +164,9 @@ func (q *QueryClient) WAFView(ctx context.Context, params QueryParams, view stri
 }
 
 func buildWAFViewQuery(params QueryParams, view string) string {
-	filter := buildFilter(params) + ` response_code_details:~"^(waf|via_wasm::higress-system\\.w7panel-pluginwaf::waf)$"`
+	filter := buildFilterForLogType(params, "waf_event")
 	if view == "events" {
-		filter += ` | stats by (authority, path, status_code) count() as attacks, max(_time) as time | sort by (time desc)`
+		filter += ` | stats by (source_ip, authority, path, method, status_code, rule_id, action) count() as attacks, max(_time) as time | sort by (time desc)`
 	} else {
 		filter += ` | sort by (_time desc)`
 	}
@@ -291,7 +291,11 @@ func sanitizeStep(step string) string {
 }
 
 func buildFilter(params QueryParams) string {
-	parts := []string{`log_type:"higress_access"`}
+	return buildFilterForLogType(params, "higress_access")
+}
+
+func buildFilterForLogType(params QueryParams, logType string) string {
+	parts := []string{fmt.Sprintf(`log_type:%q`, logType)}
 	if params.Namespace != "*" {
 		parts = append(parts, fmt.Sprintf(`route_namespace:%q`, params.Namespace))
 	}

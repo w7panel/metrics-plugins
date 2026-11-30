@@ -135,10 +135,19 @@ data:
           del(.upstream_local_address)
           del(.ai_log)
           del(.istio_policy_status)
+      waf_events:
+        type: remap
+        inputs: [only_gateway]
+        drop_on_error: true
+        source: |
+          event = parse_regex!(string!(.message), r'WAF_EVENT_JSON:(?P<json>\{.*\})')
+          . = parse_json!(string!(event.json))
+          .log_type = "waf_event"
+          .start_time = format_timestamp!(now(), format: "%+")
     sinks:
       victoria_logs:
         type: http
-        inputs: [normalize]
+        inputs: [normalize, waf_events]
         uri: {{ .Values.logsBaseUrl }}/insert/jsonline?_stream_fields=log_type,route_namespace,authority&_time_field=start_time
         method: post
         framing:
@@ -162,6 +171,17 @@ data:
             conditions:
               - type: vrl
                 source: '.path == "/api/orders" && .route_namespace == "default" && .upstream_service == "demo" && !exists(.request_id)'
+      - name: collect_waf_event
+        inputs:
+          - insert_at: waf_events
+            type: log
+            log_fields:
+              message: 'WAF_EVENT_JSON:{"log_type":"waf_event","route_namespace":"default","authority":"demo.example.com","path":"/blocked","status_code":403,"rule_id":942100,"source_ip":"192.0.2.1","request_raw":"GET /blocked HTTP/2.0"}'
+        outputs:
+          - extract_from: waf_events
+            conditions:
+              - type: vrl
+                source: '.log_type == "waf_event" && .rule_id == 942100 && .source_ip == "192.0.2.1" && exists(.start_time)'
       - name: accepts_docker_user_agent_with_invalid_json_escape
         inputs:
           - insert_at: normalize

@@ -122,7 +122,7 @@ func trafficHandler(w http.ResponseWriter, r *http.Request) {
 func wafLogRows(rows []map[string]any) []map[string]any {
 	logs := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
-		logs = append(logs, map[string]any{"time": row["_time"], "domain": row["authority"], "path": row["path"], "status": row["status_code"], "method": row["method"]})
+		logs = append(logs, map[string]any{"time": row["_time"], "domain": row["authority"], "path": row["path"], "status": row["status_code"], "method": row["method"], "sourceIp": row["source_ip"], "ruleId": row["rule_id"], "action": row["action"], "count": 1, "requestRaw": row["request_raw"], "responseRaw": row["response_raw"]})
 	}
 	return logs
 }
@@ -130,7 +130,7 @@ func wafLogRows(rows []map[string]any) []map[string]any {
 func wafEventRows(rows []map[string]any) []map[string]any {
 	events := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
-		events = append(events, map[string]any{"time": row["time"], "domain": row["authority"], "path": row["path"], "status": row["status_code"], "attacks": row["attacks"]})
+		events = append(events, map[string]any{"time": row["time"], "domain": row["authority"], "path": row["path"], "status": row["status_code"], "method": row["method"], "sourceIp": row["source_ip"], "ruleId": row["rule_id"], "action": row["action"], "attacks": row["attacks"]})
 	}
 	return events
 }
