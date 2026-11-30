@@ -159,12 +159,18 @@ func (q *QueryClient) URLs(ctx context.Context, params QueryParams) ([]map[strin
 	return q.query(ctx, query, params.Range)
 }
 
-func (q *QueryClient) WAFLogs(ctx context.Context, params QueryParams) ([]map[string]any, error) {
-	return q.query(ctx, buildWAFLogsQuery(params), params.Range)
+func (q *QueryClient) WAFView(ctx context.Context, params QueryParams, view string) ([]map[string]any, error) {
+	return q.query(ctx, buildWAFViewQuery(params, view), params.Range)
 }
 
-func buildWAFLogsQuery(params QueryParams) string {
-	return buildFilter(params) + ` response_code_details:~"^(waf|via_wasm::higress-system\\.w7panel-pluginwaf::waf)$" | sort by (_time desc) | limit 100`
+func buildWAFViewQuery(params QueryParams, view string) string {
+	filter := buildFilter(params) + ` response_code_details:~"^(waf|via_wasm::higress-system\\.w7panel-pluginwaf::waf)$"`
+	if view == "events" {
+		filter += ` | stats by (authority, path, status_code) count() as attacks, max(_time) as time | sort by (time desc)`
+	} else {
+		filter += ` | sort by (_time desc)`
+	}
+	return fmt.Sprintf("%s | offset %d | limit %d", filter, (params.Page-1)*params.PageSize, params.PageSize+1)
 }
 
 func (q *QueryClient) Series(ctx context.Context, params QueryParams) ([]map[string]any, error) {

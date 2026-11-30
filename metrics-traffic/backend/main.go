@@ -58,7 +58,16 @@ func trafficHandler(w http.ResponseWriter, r *http.Request) {
 	case "/api/v1/traffic/urls":
 		rows, err = client.URLs(r.Context(), params)
 	case "/api/v1/traffic/waf-logs":
-		rows, err = client.WAFLogs(r.Context(), params)
+		view := r.URL.Query().Get("view")
+		if view != "events" && view != "logs" {
+			identity.Error(w, http.StatusBadRequest, fmt.Errorf("无效的防护日志视图"))
+			return
+		}
+		if params.Page > (int(^uint(0)>>1)-1)/params.PageSize {
+			identity.Error(w, http.StatusBadRequest, fmt.Errorf("页码过大"))
+			return
+		}
+		rows, err = client.WAFView(r.Context(), params, view)
 	default:
 		http.NotFound(w, r)
 		return
@@ -78,7 +87,15 @@ func trafficHandler(w http.ResponseWriter, r *http.Request) {
 	case "/api/v1/traffic/series":
 		identity.JSON(w, http.StatusOK, rows)
 	case "/api/v1/traffic/waf-logs":
-		identity.JSON(w, http.StatusOK, wafLogRows(rows))
+		hasMore := len(rows) > params.PageSize
+		if hasMore {
+			rows = rows[:params.PageSize]
+		}
+		if r.URL.Query().Get("view") == "events" {
+			identity.JSON(w, http.StatusOK, map[string]any{"list": wafEventRows(rows), "hasMore": hasMore})
+		} else {
+			identity.JSON(w, http.StatusOK, map[string]any{"list": wafLogRows(rows), "hasMore": hasMore})
+		}
 	default:
 		keys := map[string][]string{
 			"/api/v1/traffic/apps":    {"workload_name", "workload_kind", "workload_title", "workload_namespace"},
@@ -105,9 +122,17 @@ func trafficHandler(w http.ResponseWriter, r *http.Request) {
 func wafLogRows(rows []map[string]any) []map[string]any {
 	logs := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
-		logs = append(logs, map[string]any{"time": row["_time"], "domain": row["authority"], "path": row["path"], "status": row["status_code"]})
+		logs = append(logs, map[string]any{"time": row["_time"], "domain": row["authority"], "path": row["path"], "status": row["status_code"], "method": row["method"]})
 	}
 	return logs
+}
+
+func wafEventRows(rows []map[string]any) []map[string]any {
+	events := make([]map[string]any, 0, len(rows))
+	for _, row := range rows {
+		events = append(events, map[string]any{"time": row["time"], "domain": row["authority"], "path": row["path"], "status": row["status_code"], "attacks": row["attacks"]})
+	}
+	return events
 }
 
 func parseTrafficParams(r *http.Request, user identity.User) (QueryParams, error) {

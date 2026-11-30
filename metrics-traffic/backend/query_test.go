@@ -39,26 +39,6 @@ func TestBuildFilterEscapesAndScopesNamespace(t *testing.T) {
 	}
 }
 
-func TestWAFLogQueryKeepsTenantAndDomainScope(t *testing.T) {
-	params := QueryParams{Namespace: "tenant-a", Domain: "demo.example.com"}
-	query := buildWAFLogsQuery(params)
-	for _, part := range []string{`route_namespace:"tenant-a"`, `authority:"demo.example.com"`, `response_code_details:~`, `limit 100`} {
-		if !strings.Contains(query, part) {
-			t.Fatalf("missing %s in %s", part, query)
-		}
-	}
-}
-
-func TestWAFLogRowsReturnOnlyDisplayFields(t *testing.T) {
-	rows := wafLogRows([]map[string]any{{"_time": "2026-11-20T10:55:30Z", "authority": "example.com", "path": "/blocked", "status_code": "403", "upstream_cluster": "private"}})
-	if len(rows) != 1 || rows[0]["time"] != "2026-11-20T10:55:30Z" || rows[0]["status"] != "403" {
-		t.Fatalf("unexpected WAF log row: %#v", rows)
-	}
-	if _, exposed := rows[0]["upstream_cluster"]; exposed {
-		t.Fatal("WAF log response leaked unrelated access-log fields")
-	}
-}
-
 func TestBuildFilterScopesWorkload(t *testing.T) {
 	filter := buildFilter(QueryParams{Namespace: "default", WorkloadKind: "Deployment", WorkloadName: "checkout"})
 	if !strings.Contains(filter, `workload_kind:"Deployment"`) || !strings.Contains(filter, `workload_name:"checkout"`) {
@@ -160,5 +140,34 @@ func TestSortRowsByTraffic(t *testing.T) {
 	SortRows(rows, "traffic")
 	if number(rows[0]["bytes_sent"]) != 100 {
 		t.Fatalf("unexpected order: %#v", rows)
+	}
+}
+
+func TestWAFViewQueryAggregatesBeforePagination(t *testing.T) {
+	params := QueryParams{Namespace: "tenant-a", Domain: "example.com", Status: "403", Keyword: "blocked", Page: 2, PageSize: 20}
+	query := buildWAFViewQuery(params, "events")
+	for _, part := range []string{`route_namespace:"tenant-a"`, `authority:"example.com"`, `status_code:"403"`, `path:~`, `stats by (authority, path, status_code) count() as attacks`, `offset 20 | limit 21`} {
+		if !strings.Contains(query, part) {
+			t.Fatalf("missing %s in %s", part, query)
+		}
+	}
+	logs := buildWAFViewQuery(params, "logs")
+	if !strings.Contains(logs, `sort by (_time desc) | offset 20 | limit 21`) {
+		t.Fatal(logs)
+	}
+}
+
+func TestWAFViewRowsExposeOnlyDisplayFields(t *testing.T) {
+	input := []map[string]any{{"_time": "now", "time": "now", "authority": "example.com", "path": "/blocked", "status_code": "403", "method": "POST", "attacks": "8", "upstream_cluster": "private"}}
+	logs := wafLogRows(input)
+	events := wafEventRows(input)
+	if logs[0]["method"] != "POST" || events[0]["attacks"] != "8" {
+		t.Fatalf("unexpected rows: %#v %#v", logs, events)
+	}
+	if _, ok := logs[0]["upstream_cluster"]; ok {
+		t.Fatal("log leaked upstream data")
+	}
+	if _, ok := events[0]["upstream_cluster"]; ok {
+		t.Fatal("event leaked upstream data")
 	}
 }
