@@ -145,15 +145,15 @@ func TestSortRowsByTraffic(t *testing.T) {
 }
 
 func TestWAFViewQueryAggregatesBeforePagination(t *testing.T) {
-	params := QueryParams{Namespace: "tenant-a", Domain: "example.com", Status: "403", Keyword: "blocked", Page: 2, PageSize: 20}
+	params := QueryParams{Namespace: "tenant-a", Domain: "example.com", Status: "403", Keyword: "blocked", SourceIP: "192.0.2.1", Action: "block", MinAttacks: 10, Page: 2, PageSize: 20}
 	query := buildWAFViewQuery(params, "events")
-	for _, part := range []string{`log_type:"waf_event"`, `route_namespace:"tenant-a"`, `authority:"example.com"`, `status_code:"403"`, `path:~`, `replace_regexp ("[^/]+$", "") at path`, `stats by (source_ip, authority, path) count() as attacks, min(_time) as start_time, max(_time) as time, uniq_values(rule_id) as rule_ids`, `offset 20 | limit 21`} {
+	for _, part := range []string{`log_type:"waf_event"`, `route_namespace:"tenant-a"`, `authority:"example.com"`, `status_code:"403"`, `path:~`, `source_ip:"192.0.2.1"`, `action:"block"`, `replace_regexp ("[^/]+$", "") at path`, `stats by (source_ip, authority, path) count() as attacks, min(_time) as start_time, max(_time) as time, uniq_values(rule_id) as rule_ids | filter attacks:>=10 | sort by (time desc)`, `offset 20 | limit 21`} {
 		if !strings.Contains(query, part) {
 			t.Fatalf("missing %s in %s", part, query)
 		}
 	}
 	logs := buildWAFViewQuery(params, "logs")
-	if !strings.Contains(logs, `sort by (_time desc) | offset 20 | limit 21`) {
+	if !strings.Contains(logs, `sort by (_time desc) | offset 20 | limit 21`) || strings.Contains(logs, `filter attacks:`) {
 		t.Fatal(logs)
 	}
 }

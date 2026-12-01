@@ -67,6 +67,20 @@ func trafficHandler(w http.ResponseWriter, r *http.Request) {
 			identity.Error(w, http.StatusBadRequest, fmt.Errorf("页码过大"))
 			return
 		}
+		params.SourceIP = strings.TrimSpace(r.URL.Query().Get("sourceIp"))
+		params.Action = strings.TrimSpace(r.URL.Query().Get("action"))
+		if params.Action != "" && params.Action != "block" && params.Action != "observe" {
+			identity.Error(w, http.StatusBadRequest, fmt.Errorf("无效的处理动作"))
+			return
+		}
+		if raw := strings.TrimSpace(r.URL.Query().Get("minAttacks")); raw != "" {
+			count, parseErr := strconv.Atoi(raw)
+			if parseErr != nil || count < 1 || view != "events" {
+				identity.Error(w, http.StatusBadRequest, fmt.Errorf("攻击次数仅支持攻击事件的正整数筛选"))
+				return
+			}
+			params.MinAttacks = count
+		}
 		rows, err = client.WAFView(r.Context(), params, view)
 	default:
 		http.NotFound(w, r)
