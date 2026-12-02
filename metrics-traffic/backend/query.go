@@ -166,6 +166,30 @@ func (q *QueryClient) WAFView(ctx context.Context, params QueryParams, view stri
 	return q.query(ctx, buildWAFViewQuery(params, view), params.Range)
 }
 
+func (q *QueryClient) CCView(ctx context.Context, params QueryParams, view string) ([]map[string]any, error) {
+	return q.query(ctx, buildCCViewQuery(params, view), params.Range)
+}
+
+func buildCCViewQuery(params QueryParams, view string) string {
+	filter := buildFilterForLogType(params, "cc_event")
+	if params.SourceIP != "" {
+		filter += fmt.Sprintf(` source_ip:%q`, params.SourceIP)
+	}
+	if params.Action != "" {
+		filter += fmt.Sprintf(` action:%q`, params.Action)
+	}
+	if view == "events" {
+		filter += ` | replace_regexp ("[^/]+$", "") at path | stats by (source_ip, authority, path) sum(trigger_count) as trigger_count, sum(pass_count) as pass_count, min(_time) as start_time, max(_time) as time`
+		if params.MinAttacks > 0 {
+			filter += fmt.Sprintf(" | filter trigger_count:>=%d", params.MinAttacks)
+		}
+		filter += ` | sort by (time desc)`
+	} else {
+		filter += ` | sort by (_time desc)`
+	}
+	return fmt.Sprintf("%s | offset %d | limit %d", filter, (params.Page-1)*params.PageSize, params.PageSize+1)
+}
+
 func buildWAFViewQuery(params QueryParams, view string) string {
 	filter := buildFilterForLogType(params, "waf_event")
 	if params.SourceIP != "" {

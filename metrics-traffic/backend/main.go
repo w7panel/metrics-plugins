@@ -57,7 +57,7 @@ func trafficHandler(w http.ResponseWriter, r *http.Request) {
 		rows, err = client.Domains(r.Context(), params)
 	case "/api/v1/traffic/urls":
 		rows, err = client.URLs(r.Context(), params)
-	case "/api/v1/traffic/waf-logs":
+	case "/api/v1/traffic/waf-logs", "/api/v1/traffic/cc-logs":
 		view := r.URL.Query().Get("view")
 		if view != "events" && view != "logs" {
 			identity.Error(w, http.StatusBadRequest, fmt.Errorf("无效的防护日志视图"))
@@ -69,7 +69,11 @@ func trafficHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		params.SourceIP = strings.TrimSpace(r.URL.Query().Get("sourceIp"))
 		params.Action = strings.TrimSpace(r.URL.Query().Get("action"))
-		if params.Action != "" && params.Action != "block" && params.Action != "observe" {
+		validAction := params.Action == "" || params.Action == "block" || params.Action == "observe"
+		if r.URL.Path == "/api/v1/traffic/cc-logs" {
+			validAction = params.Action == "" || params.Action == "block" || params.Action == "challenge" || params.Action == "pass"
+		}
+		if !validAction {
 			identity.Error(w, http.StatusBadRequest, fmt.Errorf("无效的处理动作"))
 			return
 		}
@@ -81,7 +85,11 @@ func trafficHandler(w http.ResponseWriter, r *http.Request) {
 			}
 			params.MinAttacks = count
 		}
-		rows, err = client.WAFView(r.Context(), params, view)
+		if r.URL.Path == "/api/v1/traffic/cc-logs" {
+			rows, err = client.CCView(r.Context(), params, view)
+		} else {
+			rows, err = client.WAFView(r.Context(), params, view)
+		}
 	default:
 		http.NotFound(w, r)
 		return
@@ -100,12 +108,18 @@ func trafficHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	case "/api/v1/traffic/series":
 		identity.JSON(w, http.StatusOK, rows)
-	case "/api/v1/traffic/waf-logs":
+	case "/api/v1/traffic/waf-logs", "/api/v1/traffic/cc-logs":
 		hasMore := len(rows) > params.PageSize
 		if hasMore {
 			rows = rows[:params.PageSize]
 		}
-		if r.URL.Query().Get("view") == "events" {
+		if r.URL.Path == "/api/v1/traffic/cc-logs" {
+			if r.URL.Query().Get("view") == "events" {
+				identity.JSON(w, http.StatusOK, map[string]any{"list": ccEventRows(rows), "hasMore": hasMore})
+			} else {
+				identity.JSON(w, http.StatusOK, map[string]any{"list": ccLogRows(rows), "hasMore": hasMore})
+			}
+		} else if r.URL.Query().Get("view") == "events" {
 			identity.JSON(w, http.StatusOK, map[string]any{"list": wafEventRows(rows), "hasMore": hasMore})
 		} else {
 			identity.JSON(w, http.StatusOK, map[string]any{"list": wafLogRows(rows), "hasMore": hasMore})
@@ -147,6 +161,22 @@ func wafEventRows(rows []map[string]any) []map[string]any {
 		var ruleIDs []string
 		_ = json.Unmarshal([]byte(fmt.Sprint(row["rule_ids"])), &ruleIDs)
 		events = append(events, map[string]any{"time": row["time"], "startTime": row["start_time"], "domain": row["authority"], "path": row["path"], "sourceIp": row["source_ip"], "ruleIds": ruleIDs, "attacks": row["attacks"]})
+	}
+	return events
+}
+
+func ccLogRows(rows []map[string]any) []map[string]any {
+	logs := make([]map[string]any, 0, len(rows))
+	for _, row := range rows {
+		logs = append(logs, map[string]any{"time": row["_time"], "domain": row["authority"], "path": row["path"], "method": row["method"], "status": row["status_code"], "sourceIp": row["source_ip"], "ruleId": row["rule_id"], "action": row["action"], "triggerCount": row["trigger_count"], "passCount": row["pass_count"], "requestRaw": row["request_raw"]})
+	}
+	return logs
+}
+
+func ccEventRows(rows []map[string]any) []map[string]any {
+	events := make([]map[string]any, 0, len(rows))
+	for _, row := range rows {
+		events = append(events, map[string]any{"time": row["time"], "startTime": row["start_time"], "domain": row["authority"], "path": row["path"], "sourceIp": row["source_ip"], "triggerCount": row["trigger_count"], "passCount": row["pass_count"]})
 	}
 	return events
 }

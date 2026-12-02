@@ -148,10 +148,26 @@ data:
           . = parse_json!(event.json)
           .log_type = "waf_event"
           .start_time = format_timestamp!(now(), format: "%+")
+      only_cc_events:
+        type: filter
+        inputs: [only_gateway]
+        condition: 'contains(string(.message) ?? "", "CC_EVENT_JSON:")'
+      cc_events:
+        type: remap
+        inputs: [only_cc_events]
+        drop_on_error: true
+        source: |
+          event = parse_regex!(string!(.message), r'CC_EVENT_JSON:(?P<json>\{.*\})')
+          . = parse_json!(event.json)
+          .log_type = "cc_event"
+          .start_time = format_timestamp!(now(), format: "%+")
+          .path = split(string!(.path), "?")[0]
+          del(.cookie)
+          del(.authorization)
     sinks:
       victoria_logs:
         type: http
-        inputs: [normalize, waf_events]
+        inputs: [normalize, waf_events, cc_events]
         uri: {{ .Values.logsBaseUrl }}/insert/jsonline?_stream_fields=log_type,route_namespace,authority&_time_field=start_time
         method: post
         framing:
@@ -186,6 +202,17 @@ data:
             conditions:
               - type: vrl
                 source: '.log_type == "waf_event" && .rule_id == 942100 && .source_ip == "192.0.2.1" && exists(.start_time)'
+      - name: collect_cc_event_without_cookie
+        inputs:
+          - insert_at: cc_events
+            type: log
+            log_fields:
+              message: 'CC_EVENT_JSON:{"route_namespace":"default","authority":"demo.example.com","path":"/blocked?token=secret","source_ip":"192.0.2.1","action":"block","trigger_count":1,"pass_count":0,"cookie":"secret"}'
+        outputs:
+          - extract_from: cc_events
+            conditions:
+              - type: vrl
+                source: '.log_type == "cc_event" && .path == "/blocked" && !exists(.cookie) && exists(.start_time)'
       - name: accepts_docker_user_agent_with_invalid_json_escape
         inputs:
           - insert_at: normalize
