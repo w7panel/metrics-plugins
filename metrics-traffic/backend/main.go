@@ -168,7 +168,7 @@ func wafEventRows(rows []map[string]any) []map[string]any {
 func ccLogRows(rows []map[string]any) []map[string]any {
 	logs := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
-		logs = append(logs, map[string]any{"time": row["_time"], "domain": row["authority"], "path": row["path"], "method": row["method"], "status": row["status_code"], "sourceIp": row["source_ip"], "ruleId": row["rule_id"], "action": row["action"], "triggerCount": row["trigger_count"], "passCount": row["pass_count"], "requestRaw": row["request_raw"]})
+		logs = append(logs, map[string]any{"time": row["_time"], "domain": row["authority"], "path": row["path"], "method": row["method"], "status": row["status_code"], "sourceIp": row["source_ip"], "ruleId": row["rule_id"], "ruleDetail": row["rule_detail"], "action": row["action"], "requestRaw": row["request_raw"]})
 	}
 	return logs
 }
@@ -176,7 +176,7 @@ func ccLogRows(rows []map[string]any) []map[string]any {
 func ccEventRows(rows []map[string]any) []map[string]any {
 	events := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
-		events = append(events, map[string]any{"time": row["time"], "startTime": row["start_time"], "domain": row["authority"], "path": row["path"], "sourceIp": row["source_ip"], "triggerCount": row["trigger_count"], "passCount": row["pass_count"]})
+		events = append(events, map[string]any{"time": row["time"], "startTime": row["start_time"], "domain": row["authority"], "sourceIp": row["source_ip"], "action": row["action"], "attacks": row["attacks"]})
 	}
 	return events
 }

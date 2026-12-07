@@ -161,7 +161,7 @@ func TestWAFViewQueryAggregatesBeforePagination(t *testing.T) {
 func TestCCViewQueryCountsTriggersAndPassesWithinNamespace(t *testing.T) {
 	params := QueryParams{Namespace: "tenant-a", Domain: "example.com", SourceIP: "192.0.2.1", MinAttacks: 2, Page: 1, PageSize: 20}
 	query := buildCCViewQuery(params, "events")
-	for _, part := range []string{`log_type:"cc_event"`, `route_namespace:"tenant-a"`, `authority:"example.com"`, `source_ip:"192.0.2.1"`, `sum(trigger_count) as trigger_count`, `sum(pass_count) as pass_count`, `filter trigger_count:>=2`, `offset 0 | limit 21`} {
+	for _, part := range []string{`log_type:"cc_event"`, `route_namespace:"tenant-a"`, `authority:"example.com"`, `source_ip:"192.0.2.1"`, `stats by (source_ip, authority, action)`, `sum(trigger_count) as attacks`, `filter attacks:>=2`, `offset 0 | limit 21`} {
 		if !strings.Contains(query, part) {
 			t.Fatalf("missing %s in %s", part, query)
 		}

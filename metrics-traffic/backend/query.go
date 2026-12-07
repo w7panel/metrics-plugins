@@ -179,9 +179,9 @@ func buildCCViewQuery(params QueryParams, view string) string {
 		filter += fmt.Sprintf(` action:%q`, params.Action)
 	}
 	if view == "events" {
-		filter += ` | replace_regexp ("[^/]+$", "") at path | stats by (source_ip, authority, path) sum(trigger_count) as trigger_count, sum(pass_count) as pass_count, min(_time) as start_time, max(_time) as time`
+		filter += ` | stats by (source_ip, authority, action) sum(trigger_count) as attacks, min(_time) as start_time, max(_time) as time`
 		if params.MinAttacks > 0 {
-			filter += fmt.Sprintf(" | filter trigger_count:>=%d", params.MinAttacks)
+			filter += fmt.Sprintf(" | filter attacks:>=%d", params.MinAttacks)
 		}
 		filter += ` | sort by (time desc)`
 	} else {
